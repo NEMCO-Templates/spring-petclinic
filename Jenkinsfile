@@ -7,6 +7,12 @@ pipeline {
         timeout(time: 45, unit: 'MINUTES')
     }
 
+    tools {
+        terraform 'terraform'
+        ansible   'ansible'
+        maven     'mvn'
+    }
+
     environment {
         AWS_ACCESS_KEY_ID     = credentials('AWS_KEY')
         AWS_SECRET_ACCESS_KEY = credentials('AWS_SECRET')
