@@ -80,7 +80,7 @@ class OwnerController {
 		}
 
 		this.owners.save(owner);
-		redirectAttributes.addFlashAttribute("message", "New Owner Created");
+		redirectAttributes.addFlashAttribute("message", "Yeh!!!!!!!!!!!!!!! New Owner Created");
 		return "redirect:/owners/" + owner.getId();
 	}
 
