@@ -1,3 +1,4 @@
+
 ---
 - name: Practice 4 - All-in-One Clone, Install, Build, and Deploy Spring PetClinic on Ubuntu
   hosts: all
@@ -20,16 +21,14 @@
         state: present
 
     - name: Verify Java installation
-      command:
-        cmd: java -version
-      changed_when: no
+      command: java -version
+      changed_when: false
 
     - name: Verify Maven installation
-      command:
-        cmd: mvn -version
-      changed_when: no
+      command: mvn -version
+      changed_when: false
 
-    - name: Ensure /home/ubuntu directory exists
+    - name: Ensure application directory exists
       file:
         path: /home/ubuntu
         state: directory
@@ -44,23 +43,51 @@
         version: main
         update: yes
         force: yes
-      become: yes
       become_user: ubuntu
 
-    - name: Build Spring PetClinic JAR using Maven Wrapper
+    - name: Verify pom.xml exists
+      stat:
+        path: /home/ubuntu/spring-petclinic/pom.xml
+      register: pom_file
+
+    - name: Fail if pom.xml is missing
+      fail:
+        msg: "pom.xml not found in cloned repository!"
+      when: not pom_file.stat.exists
+
+    - name: Build Spring PetClinic JAR using installed Maven
       command:
-        cmd: ./mvnw -B -ntp clean package -DskipTests -Dmaven.test.skip=true
+        cmd: mvn -B -ntp clean package -DskipTests
         chdir: /home/ubuntu/spring-petclinic
       environment:
         MAVEN_OPTS: "-Xms128m -Xmx512m"
-      become: yes
       become_user: ubuntu
 
-    - name: Copy built executable JAR to /home/ubuntu/spring-petclinic/spring-petclinic.jar
-      shell:
-        cmd: cp "$(find /home/ubuntu/spring-petclinic/target -maxdepth 1 -type f -name '*.jar' ! -name '*-sources.jar' ! -name '*-javadoc.jar' ! -name '*-tests.jar' ! -name '*-plain.jar' | sort | head -n 1)" /home/ubuntu/spring-petclinic/spring-petclinic.jar && test -f /home/ubuntu/spring-petclinic/spring-petclinic.jar
-      become: yes
-      become_user: ubuntu
+    - name: Find generated executable JAR
+      find:
+        paths: /home/ubuntu/spring-petclinic/target
+        patterns: "*.jar"
+        excludes:
+          - "*-sources.jar"
+          - "*-javadoc.jar"
+          - "*-tests.jar"
+          - "*-plain.jar"
+        file_type: file
+      register: jar_files
+
+    - name: Fail if JAR was not generated
+      fail:
+        msg: "No executable JAR found in target directory!"
+      when: jar_files.matched == 0
+
+    - name: Copy built JAR to application directory
+      copy:
+        src: "{{ jar_files.files[0].path }}"
+        dest: /home/ubuntu/spring-petclinic/spring-petclinic.jar
+        remote_src: yes
+        owner: ubuntu
+        group: ubuntu
+        mode: "0644"
 
     - name: Create systemd service for Spring PetClinic
       copy:
@@ -109,4 +136,4 @@
 
     - name: Print application URL
       debug:
-        msg: Spring PetClinic deployment complete! Open http://136.64.151.162:8080
+        msg: "Spring PetClinic deployment complete! Open http://136.64.151.162:8080"
