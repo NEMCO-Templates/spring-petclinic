@@ -12,6 +12,8 @@ pipeline {
         AWS_SECRET_ACCESS_KEY = credentials('AWS_SECRET')
         AWS_DEFAULT_REGION    = 'us-east-1'
         GIT_REPO              = 'https://github.com/NEMCO-Templates/spring-petclinic.git'
+        SSH_KEY               = '/var/lib/jenkins/.ssh/mujahed.pem'
+        VM_USER               = 'ubuntu'
         PATH                  = "/usr/local/bin:/usr/bin:/bin:${env.HOME}/.local/bin:${env.PATH}"
     }
 
@@ -72,87 +74,62 @@ pipeline {
 
         stage('Wait for Ubuntu SSH') {
             steps {
-                withCredentials([
-                    sshUserPrivateKey(
-                        credentialsId: 'AWS_VM_SSH_KEY',
-                        keyFileVariable: 'SSH_KEY',
-                        usernameVariable: 'VM_USER'
-                    )
-                ]) {
-                    sh '''
-                        set -e
-                        chmod 600 "$SSH_KEY"
-                        echo "Waiting for SSH on ${VM_USER}@${EC2_IP}..."
+                sh '''
+                    set -e
+                    test -f "$SSH_KEY"
+                    chmod 600 "$SSH_KEY"
+                    echo "Waiting for SSH on ${VM_USER}@${EC2_IP}..."
 
-                        for i in $(seq 1 30); do
-                            if ssh -i "$SSH_KEY" \
+                    for i in $(seq 1 30); do
+                        if ssh -i "$SSH_KEY" \
+                            -o BatchMode=yes \
+                            -o StrictHostKeyChecking=no \
+                            -o ConnectTimeout=5 \
+                            "${VM_USER}@${EC2_IP}" \
+                            "echo SSH_READY"; then
+                            echo "SSH connection established. Waiting for cloud-init to finish..."
+                            ssh -i "$SSH_KEY" \
                                 -o BatchMode=yes \
                                 -o StrictHostKeyChecking=no \
-                                -o ConnectTimeout=5 \
                                 "${VM_USER}@${EC2_IP}" \
-                                "echo SSH_READY"; then
-                                echo "SSH connection established. Waiting for cloud-init to finish..."
-                                ssh -i "$SSH_KEY" \
-                                    -o BatchMode=yes \
-                                    -o StrictHostKeyChecking=no \
-                                    "${VM_USER}@${EC2_IP}" \
-                                    "cloud-init status --wait || true"
-                                exit 0
-                            fi
-                            echo "SSH not ready yet. Attempt $i/30..."
-                            sleep 10
-                        done
+                                "cloud-init status --wait || true"
+                            exit 0
+                        fi
+                        echo "SSH not ready yet. Attempt $i/30..."
+                        sleep 10
+                    done
 
-                        echo "Timed out waiting for SSH on ${EC2_IP}"
-                        exit 1
-                    '''
-                }
+                    echo "Timed out waiting for SSH on ${EC2_IP}"
+                    exit 1
+                '''
             }
         }
 
         stage('Ansible Ping') {
             steps {
-                withCredentials([
-                    sshUserPrivateKey(
-                        credentialsId: 'AWS_VM_SSH_KEY',
-                        keyFileVariable: 'SSH_KEY',
-                        usernameVariable: 'VM_USER'
-                    )
-                ]) {
-                    sh '''
-                        set -e
-                        chmod 600 "$SSH_KEY"
-                        ansible all \
-                          -i "${EC2_IP}," \
-                          -u "$VM_USER" \
-                          --private-key "$SSH_KEY" \
-                          --ssh-common-args='-o StrictHostKeyChecking=no' \
-                          -m ping
-                    '''
-                }
+                sh '''
+                    set -e
+                    ansible all \
+                      -i "${EC2_IP}," \
+                      -u "$VM_USER" \
+                      --private-key "$SSH_KEY" \
+                      --ssh-common-args='-o StrictHostKeyChecking=no' \
+                      -m ping
+                '''
             }
         }
 
         stage('Run Ansible setup.yml') {
             steps {
-                withCredentials([
-                    sshUserPrivateKey(
-                        credentialsId: 'AWS_VM_SSH_KEY',
-                        keyFileVariable: 'SSH_KEY',
-                        usernameVariable: 'VM_USER'
-                    )
-                ]) {
-                    sh '''
-                        set -e
-                        chmod 600 "$SSH_KEY"
-                        ansible-playbook \
-                          -i "${EC2_IP}," \
-                          -u "$VM_USER" \
-                          --private-key "$SSH_KEY" \
-                          --ssh-common-args='-o StrictHostKeyChecking=no' \
-                          setup.yml
-                    '''
-                }
+                sh '''
+                    set -e
+                    ansible-playbook \
+                      -i "${EC2_IP}," \
+                      -u "$VM_USER" \
+                      --private-key "$SSH_KEY" \
+                      --ssh-common-args='-o StrictHostKeyChecking=no' \
+                      setup.yml
+                '''
             }
         }
 
