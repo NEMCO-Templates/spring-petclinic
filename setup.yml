@@ -1,0 +1,112 @@
+---
+- name: Practice 4 - All-in-One Clone, Install, Build, and Deploy Spring PetClinic on Ubuntu
+  hosts: all
+  become: yes
+
+  tasks:
+    - name: Update apt package cache
+      apt:
+        update_cache: yes
+        cache_valid_time: 3600
+
+    - name: Install Java 17, Maven, Git, curl, and unzip
+      apt:
+        name:
+          - openjdk-17-jdk
+          - maven
+          - git
+          - curl
+          - unzip
+        state: present
+
+    - name: Verify Java installation
+      command:
+        cmd: java -version
+      changed_when: no
+
+    - name: Verify Maven installation
+      command:
+        cmd: mvn -version
+      changed_when: no
+
+    - name: Ensure /home/ubuntu directory exists
+      file:
+        path: /home/ubuntu
+        state: directory
+        owner: ubuntu
+        group: ubuntu
+        mode: "0755"
+
+    - name: Clone Spring PetClinic repository
+      git:
+        repo: https://github.com/NEMCO-Templates/spring-petclinic.git
+        dest: /home/ubuntu/spring-petclinic
+        version: main
+        update: yes
+        force: yes
+      become: yes
+      become_user: ubuntu
+
+    - name: Build Spring PetClinic JAR using Maven Wrapper
+      command:
+        cmd: ./mvnw -B -ntp clean package -DskipTests -Dmaven.test.skip=true
+        chdir: /home/ubuntu/spring-petclinic
+      environment:
+        MAVEN_OPTS: "-Xms128m -Xmx512m"
+      become: yes
+      become_user: ubuntu
+
+    - name: Copy built executable JAR to /home/ubuntu/spring-petclinic/spring-petclinic.jar
+      shell:
+        cmd: cp "$(find /home/ubuntu/spring-petclinic/target -maxdepth 1 -type f -name '*.jar' ! -name '*-sources.jar' ! -name '*-javadoc.jar' ! -name '*-tests.jar' ! -name '*-plain.jar' | sort | head -n 1)" /home/ubuntu/spring-petclinic/spring-petclinic.jar && test -f /home/ubuntu/spring-petclinic/spring-petclinic.jar
+      become: yes
+      become_user: ubuntu
+
+    - name: Create systemd service for Spring PetClinic
+      copy:
+        dest: /etc/systemd/system/spring-petclinic.service
+        mode: "0644"
+        content: |
+          [Unit]
+          Description=Spring PetClinic Application
+          After=network.target
+
+          [Service]
+          Type=simple
+          User=ubuntu
+          WorkingDirectory=/home/ubuntu/spring-petclinic
+          ExecStart=/usr/bin/java -jar /home/ubuntu/spring-petclinic/spring-petclinic.jar --server.port=8080
+          Restart=always
+          RestartSec=10
+          SuccessExitStatus=143
+
+          [Install]
+          WantedBy=multi-user.target
+
+    - name: Reload systemd daemon
+      systemd:
+        daemon_reload: yes
+
+    - name: Enable and start Spring PetClinic service
+      systemd:
+        name: spring-petclinic
+        enabled: yes
+        state: restarted
+
+    - name: Wait for port 8080 to listen
+      wait_for:
+        host: 127.0.0.1
+        port: 8080
+        state: started
+        delay: 5
+        timeout: 180
+
+    - name: Verify Spring PetClinic HTTP endpoint returns 200
+      uri:
+        url: http://127.0.0.1:8080/
+        method: GET
+        status_code: 200
+
+    - name: Print application URL
+      debug:
+        msg: Spring PetClinic deployment complete! Open http://136.64.151.162:8080
